@@ -1,215 +1,139 @@
-# Fase 2 — Hilo científico, métricas, diseño y limitaciones
+# Notas Fase 2 (subempleo)
 
-**TFG:** Machine Learning explicable para analizar el estado laboral y la calidad del empleo en España  
-**Fase 2:** subempleo por insuficiencia de horas (ocupados, AOI=03)  
-**Evaluación:** split temporal — train ≤ 2024T4 · test ≥ 2025T1  
+Complementa `01_hilo_cientifico.md`. Informes y figuras: `reports/fase2/`, `reports/fase2/cierre/`, notebook `02_resultados_fase2.ipynb`.
 
-Documento paralelo a `01_hilo_cientifico.md`, centrado solo en **Fase 2**. Listo para el capítulo de resultados/discusión de calidad del empleo.
+Train hasta 2024T4, test desde 2025T1.
 
-Complementa: `reports/fase2/informe_final.txt`, `reports/fase2/cierre/`, `notebooks/modelado/02_resultados_fase2.ipynb`.
+## Qué se pretende enseñar aquí
 
----
+En Fase 1 la demografía valía para activo/inactivo y no para parado/ocupado. En Fase 2, ya solo con ocupados, la pregunta es si el subempleo (AOI=03) se ve con el perfil personal o hace falta el puesto. La ablación dice que hace falta el puesto: +0,32 de PR-AUC al añadir horas, jornada, ocupación, contrato, etc.
 
-## 1. Tesis de la Fase 2 (una frase)
+## Diseño
 
-> Entre los **ocupados**, el **subempleo** (definición oficial AOI=03) **no se explica bien solo con demografía**; las variables del **puesto** (horas, jornada, ocupación, contrato, antigüedad…) aportan el salto predictivo principal (+0,32 PR-AUC en ablación) y permiten una lectura explicable del riesgo.
+Universo: ocupados, ~1,08 M filas (~244 k en test).  
+Target: 1 si AOI=03. Tasa global ~7,59 %. Con esa rareza no tiene sentido pelear la accuracy.  
+Unas 28 predictoras (demografía + laborales).  
+No entran MASHOR, DISMAS, RZNDISH, HORDES, BUSOTR. Las horas habituales y efectivas sí: son del puesto, no el código con el que el INE etiqueta el AOI=03.
 
-Puente con Fase 1: allí la demografía bastaba para **participación** y fallaba para el **paro**; aquí se demuestra que, para **calidad del empleo**, hace falta mirar **cómo se trabaja**.
+Misma receta que Fase 1: logística / RF / LightGBM, PR-AUC, `class_weight=balanced`, umbral F1 en train.
 
----
-
-## 2. Hilo narrativo de la Fase 2
-
-### 2.1. Planteamiento
-
-- **Universo:** solo ocupados (~1,08 M filas en el dataset de modelado; test temporal ~244 k).  
-- **Target:** `TARGET_SUBEMPLEO = 1` si **AOI=03** (ocupados subempleados por insuficiencia de horas, OIT/INE).  
-- **Tasa global:** ≈ **7,59 %** (clase rara → PR-AUC y umbral F1, no accuracy).  
-- **Predictoras (~28):** demografía + laborales.  
-- **Exclusiones anti-leakage:** MASHOR, DISMAS, RZNDISH, HORDES, BUSOTR (fuente/síntoma casi directo de AOI=03). Las **horas habituales/efectivas** sí entran como factores de riesgo, no como etiqueta.
-
-### 2.2. Modelado
-
-Comparación LogReg / Random Forest / LightGBM, búsqueda por **PR-AUC**, `class_weight=balanced`, umbral F1 calibrado en train.
-
-| Resultado | Valor |
+| | |
 |---|---|
-| Ganador | **LightGBM** |
-| PR-AUC test | **0,479** |
-| ROC-AUC test | **0,896** |
-| Umbral F1 (train) | **0,825** |
-| F1 test @ umbral | **0,516** |
-| Accuracy @ umbral | **0,93** |
+| Ganador | LightGBM |
+| PR-AUC | 0,479 |
+| ROC-AUC | 0,896 |
+| Umbral F1 (train) | 0,825 |
+| F1 test con ese umbral | 0,516 |
+| Accuracy con ese umbral | 0,93 |
 
-**Mensaje:** el modelo **ordena muy bien** el riesgo (ROC ~0,90) y, con umbral alto, prioriza **no etiquetar a la ligera** (precision del subempleo sube respecto a 0,5).
+El ROC ~0,90 quiere decir que ordena bien el riesgo. El umbral alto (0,825) es a propósito: a 0,5 el F1 del subempleo se queda en 0,42 y se etiqueta de más.
 
-### 2.3. Ablación (prueba estrella)
+## Ablación
 
-Misma familia (LightGBM), mismo split, dos sets de features:
+Mismo LightGBM, mismo corte temporal. Una vez solo con 14 variables demográficas, otra con las 28.
 
-| Modelo | # vars | PR-AUC | ROC-AUC | F1 @ umbral óptimo |
+| Modelo | Vars | PR-AUC | ROC-AUC | F1 @ umbral |
 |---|---:|---:|---:|---:|
 | Baseline prevalencia | 0 | 0,069 | 0,500 | 0 |
 | Solo demografía | 14 | 0,163 | 0,714 | 0,235 |
-| Completo (+ laborales) | 28 | **0,479** | **0,896** | **0,516** |
-| **Salto** demografía → completo | | **+0,316** | +0,182 | +0,281 |
+| Completo | 28 | 0,479 | 0,896 | 0,516 |
+| Salto | | +0,316 | +0,182 | +0,281 |
 
-**Mensaje para el tribunal:** Fase 2 no es un “retoque” de Fase 1. Sin laborales, el PR-AUC se queda en el mismo orden de magnitud que el techo débil de Fase 1-B; con laborales, **casi se triplica**.
+0,16 es el mismo orden de magnitud que la etapa B de Fase 1. 0,48 ya es otra cosa. Si en la defensa preguntan “¿Fase 2 aporta algo o es más de lo mismo?”, esta tabla es la respuesta.
 
-### 2.4. Explicabilidad
+## SHAP
 
-- **Global:** SHAP beeswarm + barras → dominan **horas**, **tipo de jornada**, antigüedad, ocupación, sector.  
-- **Local (waterfalls):**  
-  - **TP:** parcial + pocas horas + poca antigüedad + ocupación elemental → P≈0,97.  
-  - **TN:** completa + muchas horas + profesional + mucha antigüedad + público → P≈0,003.  
-  - **FN:** parcial + pocas horas, pero antigüedad alta y sector público tiran hacia abajo → P≈0,825 (justo en el umbral).
+En global mandan horas, tipo de jornada, antigüedad, ocupación y sector. Encaja con la definición de insuficiencia de horas; no aparece un artefacto raro.
 
-**Mensaje:** el modelo rediscubre el mecanismo OIT (insuficiencia de horas / parcialidad), no un artefacto opaco.
+Tres casos (waterfalls):
 
-### 2.5. Errores estructurados (lectura de calidad del empleo)
+- Acierto subempleo: parcial, pocas horas, poca antigüedad, ocupación elemental. P ≈ 0,97.
+- Acierto no subempleo: jornada completa, muchas horas, profesional, mucha antigüedad, público. P ≈ 0,003.
+- Fallo (FN): también parcial y pocas horas, pero antigüedad alta y sector público tiran hacia abajo. P ≈ 0,825, justo en el corte.
 
-| Corte | Hallazgo |
+## Dónde se equivoca
+
+| Corte | Qué pasa |
 |---|---|
-| **Jornada parcial** | Real ~33 % vs predicho ~58 % → **sobrepredice** el proxy parcialidad |
-| **Jornada completa** | Real ~2,8 % vs predicho ~0,6 % → casi no se atreve |
-| **Ocupaciones elementales / servicios** | Sobrepredicción donde el subempleo ya es alto |
-| **Industria / construcción / oficios cualificados** | Infraestimación (subempleo menos “prototípico”) |
-| **CCAA** | Ranking razonable (Extremadura arriba; Cataluña/Aragón bien calibradas); sesgo a predecir de más en varias CCAA |
+| Jornada parcial | Real ~33 %, predicho ~58 %. Se pasa. |
+| Jornada completa | Real ~2,8 %, predicho ~0,6 %. Casi no etiqueta. |
+| Ocupaciones elementales / servicios | Predice de más, que es donde el subempleo ya es alto. |
+| Industria / construcción / oficios | Se queda corto (perfiles menos “de libro”). |
+| CCAA | Extremadura arriba; Cataluña y Aragón razonables. En varias comunidades predice de más. |
 
-**Mensaje:** el modelo identifica el **canal correcto** y **exagera** al convertirlo en etiqueta dura; eso es discutible y valioso, no un fracaso ocultable.
+No es que ignore la parcialidad: la usa y la hincha al pasar de probabilidad a sí/no con el umbral 0,825.
 
----
+## Decisiones propias de esta fase
 
-## 3. Afirmación ↔ evidencia (Fase 2)
+- Solo ocupados. AOI=03 no está definido para parados ni inactivos.
+- Target oficial, no una receta casera con MASHOR.
+- Horas sí, variables de “quiero trabajar más” no.
+- REGION_TRABAJO fuera: casi todo nulo.
+- Ablación y errores por jornada/sector/ocupación/CCAA, no solo la matriz global.
+- No me puse a exprimir RF una noche más por décimas: LightGBM ya ganaba.
 
-| Afirmación | Evidencia | Artefacto |
-|---|---|---|
-| El target es la definición oficial, no una construcción ad hoc | AOI=03 (OIT/INE) | `features.py` · informe Fase 2 |
-| No hay fuga por variables de definición del target | Excluidos MASHOR, DISMAS, HORDES, BUSOTR | docstring `fase2.py` |
-| LightGBM es el mejor ranking | PR-AUC 0,479 > RF 0,468 > LogReg 0,422 | `comparacion_modelos.json` |
-| El umbral 0,5 no es el operativo | F1 0,42 @0,5 vs **0,52** @0,825 | matrices @0,5 y @óptimo |
-| La demografía sola no basta | Ablación PR-AUC 0,163 | `ablacion_demografia_vs_laboral.png` |
-| Las laborales aportan el salto | +0,316 PR-AUC | `cierre/resumen_cierre.md` |
-| Horas y jornada impulsan la predicción | SHAP global + waterfall TP | `figures/fase2/` · `cierre/shap_waterfall_*` |
-| Hay sesgo hacia jornada parcial | 33 % real vs 58 % predicho | `errores_por_jornada.csv` |
-| El riesgo se concentra en ocupaciones elementales/servicios | Tasas reales y predichas más altas | `errores_por_ocupacion.*` |
-| El puente con Fase 1 es coherente | Demografía floja en F1-B y en ablación F2 | `01_hilo_cientifico.md` §2 |
+## Tablas
 
----
-
-## 4. Decisiones de diseño (solo Fase 2)
-
-| Decisión | Por qué | Alternativa descartada |
-|---|---|---|
-| Solo **ocupados** | El subempleo AOI=03 se define sobre ocupados | Incluir parados/inactivos (target sin sentido) |
-| Target **AOI=03** | Definición oficial comparable | Regla casera MASHOR+DISMAS (fuga / menos defendible) |
-| Incluir **horas** como predictores | Son factores de riesgo laborales, no la etiqueta AOI | Excluirlas todas (perder el mecanismo) o meter MASHOR (leakage) |
-| Excluir **REGION_TRABAJO** | ~99 % nulo; basta provincia de trabajo | Forzarla con imputación absurda |
-| Misma lógica **PR-AUC + pesos + umbral F1** que Fase 1 | Homogeneidad metodológica ante clase rara | Accuracy / SMOTE |
-| **Ablación** demografía vs completo | Demostrar valor añadido de Fase 2 frente a Fase 1 | Solo reportar el modelo full |
-| **Errores por jornada/sector/ocupación/CCAA** | Pasar de métrica global a lectura de calidad del empleo | Solo matriz de confusión |
-| **Waterfalls** TP / TN / FN | XAI individual para defensa | Solo beeswarm global |
-| No reentrenar RF “una noche más” por décimas | LightGBM ya gana; coste/beneficio pobre | Grid search masivo |
-
----
-
-## 5. Tabla maestra Fase 2
-
-### 5.1. Comparación de candidatos (test, @0,50 salvo umbral)
+### Candidatos (test)
 
 | Modelo | PR-AUC | ROC-AUC | F1 @0,50 | Umbral F1 | F1 @umbral |
 |---|---:|---:|---:|---:|---:|
-| Baseline prevalencia | 0,069 | 0,500 | 0,000 | — | — |
-| Regresión logística | 0,422 | 0,868 | 0,420 | — | — |
+| Baseline | 0,069 | 0,500 | 0,000 | — | — |
+| Logística | 0,422 | 0,868 | 0,420 | — | — |
 | Random Forest | 0,468 | 0,892 | 0,425 | — | — |
-| **LightGBM completo** | **0,479** | **0,896** | 0,422 | **0,825** | **0,516** |
+| LightGBM completo | 0,479 | 0,896 | 0,422 | 0,825 | 0,516 |
 | LightGBM solo demografía | 0,163 | 0,714 | 0,214 | 0,625 | 0,235 |
 
-### 5.2. Informe operativo @ umbral 0,825 (ganador)
+### Informe @ 0,825
 
-| Clase | Precision | Recall | F1 | Support |
+| Clase | Precision | Recall | F1 | n |
 |---|---:|---:|---:|---:|
 | No subempleo | 0,97 | 0,95 | 0,96 | 227.097 |
-| Subempleo | 0,47 | 0,57 | **0,52** | 16.821 |
-| Accuracy | | | **0,93** | 243.918 |
+| Subempleo | 0,47 | 0,57 | 0,52 | 16.821 |
+| Accuracy | | | 0,93 | 243.918 |
 
-### 5.3. Jornada (test, umbral del modelo completo)
+Recall 0,57: se deja fuera casi la mitad de los subempleos reales. Es el precio del umbral alto.
 
-| Jornada | n | % subempleo real | % predicho | Accuracy del corte |
+### Jornada (test, modelo completo)
+
+| Jornada | n | % real | % predicho | Accuracy |
 |---|---:|---:|---:|---:|
 | Parcial | 32.746 | 33,3 | 58,1 | 64,1 |
 | Completa | 211.172 | 2,8 | 0,6 | 97,1 |
 
-### 5.4. Números de diapositiva (Fase 2)
+Para una diapositiva de esta fase: tasa 7,6 %; PR-AUC 0,48; ROC 0,90; ablación 0,16 → 0,48; parcial 33 vs 58.
 
-1. Tasa de subempleo ≈ **7,6 %**.  
-2. LightGBM: PR-AUC **0,48** · ROC **0,90**.  
-3. Ablación: **0,16 → 0,48** (+0,32).  
-4. Umbral **0,825** → F1 **0,52**.  
-5. Parcial: real **33 %** / predicho **58 %** (sesgo del proxy).
+## Variables
 
----
+Demografía / hogar / tiempo (14): ANIO_REF, TRIMESTRE_REF, CCAA, PROV, SEXO, TRAMO_EDAD, NIVEL_EDUC, ESTADO_CIVIL, NACIONALIDAD, ROL_HOGAR, ESTUDIANDO_AHORA, TAM_HOGAR, CARGA_FAMILIAR, VULNERABILIDAD_JOVEN.
 
-## 6. Variables (qué entra y qué no)
+Laborales (las otras 14): TIPO_CONTRATO, TIPO_JORNADA, SITUACION_PROF, SECTOR_ACTIVIDAD, SEGUNDO_EMPLEO, HORAS_HABITUALES, HORAS_EFECTIVAS, ANTIGUEDAD_MESES, OCUPACION, TIPO_ADMINISTRACION, CONTRATO_PERMANENTE_DISCONTINUO, TIPO_CONTRATO_TEMPORAL, PROVINCIA_TRABAJO, HIZO_HORAS_EXTRA.
 
-### Entran (modelo completo, 28)
+Fuera: MASHOR, DISMAS, RZNDISH, HORDES, BUSOTR, REGION_TRABAJO, CCAA_NOMBRE, PROV_NOMBRE.
 
-**Demográficas / hogar / tiempo:** ANIO_REF, TRIMESTRE_REF, CCAA, PROV, SEXO, TRAMO_EDAD, NIVEL_EDUC, ESTADO_CIVIL, NACIONALIDAD, ROL_HOGAR, ESTUDIANDO_AHORA, TAM_HOGAR, CARGA_FAMILIAR, VULNERABILIDAD_JOVEN  
+## Desbalance
 
-**Laborales:** TIPO_CONTRATO, TIPO_JORNADA, SITUACION_PROF, SECTOR_ACTIVIDAD, SEGUNDO_EMPLEO, HORAS_HABITUALES, HORAS_EFECTIVAS, ANTIGUEDAD_MESES, OCUPACION, TIPO_ADMINISTRACION, CONTRATO_PERMANENTE_DISCONTINUO, TIPO_CONTRATO_TEMPORAL, PROVINCIA_TRABAJO, HIZO_HORAS_EXTRA  
+Un modelo que diga “nadie está subempleado” acierta ~92 % de las veces y F1 de subempleo 0. Por eso no optimicé accuracy. Pesos balanced, PR-AUC para elegir, umbral 0,825. SMOTE no: a esta escala y con tantas categóricas no me pareció defendible, y la ablación ya enseña que el problema de la demografía sola no es de muestreo.
 
-### Ablación “solo demografía” (14)
+## Limitaciones
 
-Las demográficas/hogar/tiempo de arriba (sin bloque laboral).
+El F1 0,52 deja recall ~57 %. Se puede bajar el umbral si se prefiere pillar más casos.
 
-### No entran (anti-leakage / calidad)
+La sobrepredicción en parcial hay que contarla. Igual la infraestimación en industria y oficios.
 
-MASHOR, DISMAS, RZNDISH, HORDES, BUSOTR, REGION_TRABAJO (~99 % nulo), nombres redundantes CCAA_NOMBRE / PROV_NOMBRE.
+Las horas están cerca conceptualmente del subempleo. La frontera (horas sí, MASHOR no) hay que explicarla en la memoria con calma.
 
----
+La ablación es LightGBM contra LightGBM, no un factorial de todos los modelos por todos los subsets.
 
-## 7. Desbalance en Fase 2 (párrafo listo)
+SHAP no es causalidad. Los waterfalls son ejemplos.
 
-Con ~7,6 % de positivos, un clasificador trivial “todo no-subempleo” alcanza ~92 % de accuracy y F1 de subempleo nulo. Por eso la Fase 2 no optimiza accuracy: se elige el modelo por **PR-AUC**, se entrenan estimadores con **`class_weight=balanced`** y se traduce la probabilidad a etiqueta con un **umbral F1 calibrado en train (0,825)**. No se usa SMOTE: a escala EPA, con decenas de categóricas, el oversampling sintético es poco defendible y no sustituye la falta de señal demográfica que ya mide la ablación.
+Las tasas por CCAA en el análisis de errores son del test del modelo, no las tablas oficiales del INE.
 
----
+El modelo completo se entrenó antes que el cierre (ablación y errores). Las cifras de comparación de candidatos son las del entrenamiento original.
 
-## 8. Limitaciones específicas de Fase 2
+## Rutas
 
-1. **Clase rara y umbral alto.** El F1 0,52 @0,825 implica recall ~57 %: se deja fuera casi la mitad de los subempleos reales a cambio de menos falsas alarmas. Otra política (más recall) es legítima.  
-2. **Sobrepredicción en jornada parcial.** El mejor proxy del target se convierte en sesgo operativo; hay que narrarlo, no ocultarlo.  
-3. **Infraestimación en perfiles no prototípicos** (industria, construcción, oficios cualificados).  
-4. **Horas como predictores.** Son centrales en la definición conceptual del subempleo; se usan sin las variables de “deseo de trabajar más” que definirían AOI=03. La frontera anti-leakage debe explicarse en la memoria.  
-5. **Ablación con un solo algoritmo (LightGBM).** Suficiente para demostrar el salto; no es un diseño factorial completo de todos los modelos × todos los subsets.  
-6. **SHAP explica el modelo, no la causalidad.** Los waterfalls son casos ilustrativos.  
-7. **EPA muestral.** Las tasas por CCAA/ocupación en errores son del test temporal del modelo, no un mapa oficial de subempleo INE sustituible.  
-8. **Modelo completo congelado (julio) + cierre (agosto).** La ablación y los errores se evalúan sobre el LightGBM guardado; las cifras de comparación de candidatos siguen siendo las del entrenamiento original de Fase 2.
-
----
-
-## 9. Cómo pegarlo en la memoria
-
-| Sección | Usar |
-|---|---|
-| Intro / puente tras Fase 1 | §1 + primera frase de §2.3 |
-| Metodología Fase 2 | §4 + §6 + §6 variables |
-| Resultados | §5 tablas + §2.3 ablación |
-| XAI | §2.4 + waterfalls |
-| Discusión calidad del empleo | §2.5 errores |
-| Limitaciones | §8 |
-| Defensa (1–2 slides F2) | §5.4 |
-
----
-
-## 10. Artefactos Fase 2
-
-| Contenido | Ruta |
-|---|---|
-| Informe + JSON comparación | `reports/fase2/` |
-| Figuras globales (PR, matrices, SHAP) | `reports/figures/fase2/` |
-| Ablación, errores, waterfalls | `reports/figures/fase2/cierre/` · `reports/fase2/cierre/` |
-| Notebook | `notebooks/modelado/02_resultados_fase2.ipynb` |
-| Entrada cierre | `run_fase2_cierre.py` |
-| Hilo global TFG | `reports/memoria/01_hilo_cientifico.md` |
-
-*Notas de Fase 2 para la memoria.*
+`reports/fase2/` — informe y JSON.  
+`reports/figures/fase2/` — curva PR, matrices, SHAP.  
+`reports/figures/fase2/cierre/` y `reports/fase2/cierre/` — ablación, errores, waterfalls.  
+`run_fase2_cierre.py` — script que regenera el cierre.

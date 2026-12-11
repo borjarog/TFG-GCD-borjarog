@@ -1,0 +1,93 @@
+{
+  "baseline": {
+    "roc_auc": 0.5,
+    "pr_auc": 0.06896170024352447,
+    "f1": 0.0,
+    "balanced_accuracy": 0.5,
+    "prevalencia_train": 0.07791311462271881,
+    "segundos_entrenamiento": 0.0,
+    "filas_entreno": 836021,
+    "mejores_hiperparametros": {
+      "strategy": "score_constante_prevalencia"
+    },
+    "pr_auc_cv_busqueda": null
+  },
+  "demografia": {
+    "n_features": 14,
+    "pr_auc": 0.1631642755779773,
+    "metricas_umbral": {
+      "roc_auc": 0.7138553622997013,
+      "pr_auc": 0.1631642755779773,
+      "f1": 0.23539486203615603,
+      "balanced_accuracy": 0.6188004770746205,
+      "precision": 0.17310867922415965,
+      "recall": 0.36769514297604183
+    },
+    "umbral": 0.625
+  },
+  "sin_definicion": {
+    "n_features": 24,
+    "features_excluidas": [
+      "HIZO_HORAS_EXTRA",
+      "HORAS_EFECTIVAS",
+      "HORAS_HABITUALES",
+      "TIPO_JORNADA"
+    ],
+    "pr_auc": 0.259148295826853,
+    "metricas_umbral": {
+      "roc_auc": 0.7919441433036302,
+      "pr_auc": 0.259148295826853,
+      "f1": 0.3195584066835745,
+      "balanced_accuracy": 0.6730813635889787,
+      "precision": 0.24906976744186046,
+      "recall": 0.44569288389513106
+    },
+    "umbral": 0.675
+  },
+  "sin_horas": {
+    "n_features": 26,
+    "pr_auc": 0.4347111744264184,
+    "metricas_umbral": {
+      "roc_auc": 0.8619835473517212,
+      "pr_auc": 0.4347111744264184,
+      "f1": 0.4971348668878348,
+      "balanced_accuracy": 0.7461773517119713,
+      "precision": 0.4613270913901893,
+      "recall": 0.5389691457107187
+    },
+    "umbral": 0.825
+  },
+  "completo": {
+    "n_features": 28,
+    "pr_auc": 0.4794135983136068,
+    "metricas_umbral": {
+      "roc_auc": 0.8955164053897541,
+      "pr_auc": 0.4794135983136068,
+      "f1": 0.5157542020212939,
+      "balanced_accuracy": 0.7602327615699618,
+      "precision": 0.47277681446618774,
+      "recall": 0.567326556090601
+    },
+    "umbral": 0.825
+  },
+  "calibracion": {
+    "brier": 0.12053409650307008,
+    "ece": 0.2204583091188408,
+    "n_bins": 10
+  },
+  "longitudinal_factorel": {
+    "ids_disponibles": [
+      "CICLO",
+      "NPERS",
+      "FACTOREL"
+    ],
+    "factorel_en_interim": true,
+    "factorel_en_fase2": false,
+    "nota": "Los microdatos EPA usados en este proyecto no incluyen un identificador longitudinal estable de persona/hogar entre trimestres (sí aparecen CICLO, NPERS y FACTOREL en el interim). El split train/test es por trimestre de referencia: independiza el futuro del pasado a nivel de observación-trimestre, pero no puede garantizar que el mismo hogar de la muestra rotatoria no reaparezca en trimestres distintos. FACTOREL se usa en validación descriptiva del pipeline (población estimada); los modelos ML se entrenan y evalúan sin pesos de elevación (sobre la muestra, no sobre población expandida).",
+    "n_fase2": 1079939,
+    "ids_en_fase2": [
+      "ROL_HOGAR",
+      "TAM_HOGAR"
+    ]
+  }
+}
